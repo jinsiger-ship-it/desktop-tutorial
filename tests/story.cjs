@@ -69,7 +69,7 @@ reset();F.transact(d=>{d.career=F.restoreCareer({id:'old-auto',seed:15,rules:3,p
 const old=JSON.stringify(F.data.career);assert(F.newStoryWithBackup());
 assert.equal(JSON.stringify(F.normalize(F.data).savedCareers[0].career),old);
 assert(F.signStoryPlayer(F.data.careerDraft.id,'새 선수','타자','우타',0));assert(F.resumeSavedCareer('old-auto'));
-assert.equal(JSON.stringify(F.data.career),old);assert.equal(F.data.savedCareers[0].career.rules,8);
+assert.equal(JSON.stringify(F.data.career),old);assert.equal(F.data.savedCareers[0].career.rules,9);
 reset();F.startCareer('예전 선수','투수');F.choose(0);const legacy=JSON.stringify(F.data.career);
 assert(F.newStoryWithBackup());assert.equal(JSON.stringify(F.normalize(F.data).savedCareers[0].career),legacy);
 console.log('PASS imported extra player retained, old rule 3 and legacy careers backed up and restored');

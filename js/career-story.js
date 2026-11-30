@@ -37,9 +37,9 @@
   ['one-club','한 팀의 별'],['journey','끝까지 달린 선수']
  ];
  FP.titles.push(...titles.map(([id,name])=>({id,name})));
- FP.careerComplete = c => [6,7,8].includes(c?.rules) ? c.retired : completePrevious(c);
+ FP.careerComplete = c => [6,7,8,9].includes(c?.rules) ? c.retired : completePrevious(c);
  FP.careerStyle = c => {
-  if(![6,7,8].includes(c.rules)) return c.style;
+  if(![6,7,8,9].includes(c.rules)) return c.style;
   if(!c.story.length) return '나의 스타일을 찾아가는 중';
   if(c.position==='타자' && c.speed>=65 && c.traits.speed>=2) return '주루로 기회를 만드는 타자';
   const gap=c.stats[0]-c.stats[1];
@@ -182,7 +182,7 @@
   return `${success?'승부 성공':'상대의 승리'} · ${broadcastResults[result].label}${ch.battle==='rival'?` · ${rivalName(c)}와의 기억이 남았어요.`:''}`;
  }
  function finishRecord(c) {
-  const defense=c.rules===8&&!pitch(c)?Math.trunc((c.abilities[4]+c.abilities[5]-80)/12):0;
+  const defense=[8,9].includes(c.rules)&&!pitch(c)?Math.trunc((c.abilities[4]+c.abilities[5]-80)/12):0;
   const rating=autoRating(c)+defense,r=seasonRecord(c.position,c.role,rating,c.rest);
   if(!pitch(c)) {
    r.hits=Math.round(r.atBats*(.175+c.stats[1]/660));
@@ -198,6 +198,153 @@
   if(c.step===7) c.pending=retirement(c);
   if(c.step===8) { c.retired=true; c.champion=c.farewell==='ring' && rating>=63 && careerRoll(c.seed,3999,100)<65; }
  }
+ const clubs=['하버스','웨이브스','스톰스','폭스','팔콘스','울브스','로켓츠','베어스','코멧츠','타이탄스'];
+ const clamp=(value,min=0,max=100)=>Math.max(min,Math.min(max,value));
+ function seasonOutcome(c,entry,condition) {
+  const {season,record,role}=entry;
+  const offset=5200+season*177;
+  const contribution=role==='farm'?0:pitch(c)
+   ?clamp(record.innings/9-record.earnedRuns/7+record.saves/3,-6,17)
+   :clamp((record.hits-record.atBats*.21)/7+record.homeRuns/4+(c.abilities[4]+c.abilities[5]-70)/15,-6,17);
+  const teams=clubs.map((name,index)=>{
+   const strength=45+careerRoll(c.seed,4400+index*23,26)+careerRoll(c.seed,offset+index*5,15)-7;
+   const player=name===entry.club;
+   return {name,strength,standing:strength+(player?contribution:0)+careerRoll(c.seed,offset+60+index,13)-6,
+    playoff:strength+(player?contribution*.65+(condition-55)*.24+
+      (pitch(c)?c.abilities[5]-40:c.abilities[3]-40)*.12:0)};
+  }).sort((a,b)=>b.standing-a.standing||clubs.indexOf(a.name)-clubs.indexOf(b.name));
+  const team=teams.find(t=>t.name===entry.club),rank=teams.indexOf(team)+1;
+  const playoffNames=['와일드카드','준플레이오프','플레이오프','결승'];
+  const eliminated=['와일드카드 탈락','준플레이오프 탈락','플레이오프 탈락','준우승'];
+  const rounds=[];
+  let winner=teams[4];
+  for(let i=0;i<4;i++){
+   const opponent=teams[3-i];
+   const probability=clamp(47+(winner.playoff-opponent.playoff)*1.8,17,83);
+   const won=careerRoll(c.seed,offset+90+i*13,100)<probability;
+   if(winner===team||opponent===team){
+    const advanced=winner===team?won:!won;
+    rounds.push({name:playoffNames[i],opponent:(winner===team?opponent:winner).name,won:advanced});
+    if(!advanced)return {rank,result:eliminated[i],rounds,contribution:Math.round(contribution),condition};
+   }
+   if(!won)winner=opponent;
+  }
+  return {rank,result:winner===team?'우승':'정규시즌 탈락',rounds,contribution:Math.round(contribution),condition};
+ }
+
+ function seasonChoices(c,entry) {
+  const isPitcher=pitch(c), a=c.abilities, s=entry.season;
+  const offer=(id,label,delta,form,hint,extra={})=>({id,label,delta,form,hint,...extra});
+  if(s===7){
+   const next=clubs[(clubs.indexOf(c.club)+1+careerRoll(c.seed,6240+s,clubs.length-1))%clubs.length];
+   return [
+    offer('retire','지금 은퇴한다',[0,0,0,0,0,0],0,'7시즌의 기록과 장식을 정리해요.',{retire:true}),
+    offer('home','홈에서 한 시즌 더 뛴다',isPitcher?[0,0,1,0,3,2]:[1,0,0,2,3,0],10,'현재 팀에서 마지막 시즌을 보내요.',{farewell:'home',tag:'loyal'}),
+    offer('ring',next+'의 우승 도전에 합류한다',isPitcher?[1,2,0,1,0,3]:[0,2,1,2,0,2],-3,'다른 팀에서 전문 역할로 마지막 시즌을 보내요.',{farewell:'ring',club:next,role:relief(c),tag:'courage'})
+   ];
+  }
+  const training=isPitcher?[
+   offer('velocity','구속과 구위 훈련',[5,3,0,0,0,0],-3,'힘으로 타자를 상대해요.',{tag:'power'}),
+   offer('command','제구 반복 훈련',[0,0,6,2,0,0],-2,'볼넷과 실점 위험을 줄이는 데 집중해요.',{tag:'precision'}),
+   offer('shape','새 변화구를 익힌다',[0,1,2,5,0,0],-2,'배운 구종을 다음 시즌의 결정구로 써요.',{tag:'craft',flags:{experiment:'mastered'}}),
+   offer('stamina','이닝을 버티는 훈련',[0,0,1,0,6,1],7,'긴 시즌과 다음 가을야구를 준비해요.',{tag:'care'}),
+   offer('pressure','승부처를 반복해서 연습한다',[0,2,0,1,0,5],2,'가을야구의 압박에 대비해요.',{tag:'courage'}),
+   offer('closer','마무리 보직을 맡는다',[0,3,0,0,0,4],-2,'불펜으로 전환해 세이브 기회를 늘려요.',{role:'relief',tag:'team'})
+  ]:[
+   offer('contact','콘택트 훈련',[6,0,0,2,0,0],-2,'공을 맞히고 출루하는 데 집중해요.',{tag:'precision'}),
+   offer('power','장타 훈련',[0,6,0,1,0,0],-3,'장타 기회를 늘려요.',{tag:'power'}),
+   offer('speed','주루 스타트를 익힌다',[0,0,6,0,1,0],-2,'도루 기회를 늘려요.',{tag:'speed'}),
+   offer('eye','타석에서 공을 더 본다',[2,0,0,6,0,0],2,'득점 기회를 만드는 타석을 준비해요.',{tag:'craft'}),
+   offer('defense','수비와 송구를 다듬는다',[0,0,1,0,4,4],-2,'수비 범위와 송구를 함께 키워요.',{tag:'team'}),
+   offer('bench','대타와 대주자로 출전한다',[2,0,4,2,0,0],5,'교체 출전으로 시즌 부담을 줄여요.',{role:'platoon',tag:'speed'})
+  ];
+  training.push(offer('recover','회복을 우선한다',isPitcher?[0,0,0,0,3,3]:[1,0,1,2,2,0],13,'출전 부담으로 떨어진 컨디션을 회복해요.',{tag:'care'}));
+  if(c.role!==starting(c)) training.push(offer('start',isPitcher?'선발 경쟁에 도전한다':'주전 경쟁에 도전한다',
+   isPitcher?[1,0,3,0,3,1]:[3,1,0,1,2,1],-4,'출전 역할이 바뀌고 다음 시즌 출전 기회가 늘어요.',{role:starting(c),tag:'courage'}));
+  if(s>=4) training.push(offer('mentor','후배와 함께 훈련한다',isPitcher?[0,0,3,2,0,3]:[2,0,0,2,3,1],4,'멘토 배지 획득 조건을 달성해요.',{tag:'team',flags:{mentor:true}}));
+  if(s>=2){
+   training.push(offer('heart','팬에게 하트 세리머니를 한다',isPitcher?[0,0,2,0,0,4]:[2,0,1,3,0,0],4,
+    '하트 스티커를 얻어요.',{tag:'loyal',flags:{celebration:'heart'}}));
+   training.push(offer('dance','동료들과 승리 세리머니를 정한다',isPitcher?[0,2,0,0,2,2]:[0,1,0,0,3,2],4,
+    '덕아웃 리듬 스티커를 얻어요.',{tag:'team',flags:{celebration:'dance'}}));
+   training.push(offer('signature','팬의 사인 요청에 응한다',isPitcher?[0,0,1,0,0,4]:[1,0,1,1,2,0],3,
+    '나의 사인 스티커를 얻어요.',{tag:'loyal',flags:{signature:true}}));
+   if(!isPitcher) training.push(offer('experiment','새 타격 기술을 실전에 시험한다',[3,3,0,1,0,1],-4,
+    '새 기술 훈련 보상을 얻어요.',{tag:'craft',flags:{experiment:'mastered'}}));
+  }
+  if(entry.team.rounds.length)training.push(offer('rival','가을야구 라이벌을 분석한다',
+   isPitcher?[0,1,3,0,0,4]:[2,1,0,4,0,1],1,'다음 시즌 라이벌과의 가상 맞대결을 준비해요.',{tag:'precision',flags:{rivalPrep:true}}));
+  const last=c.story.at(-1)?.id;
+  const priority=ch=>careerRoll(c.seed,6400+s*101+training.indexOf(ch)*17,38)
+   + (ch.id===last?-24:0)+(ch.id==='recover'&&entry.team.condition<54?45:0)
+   + (ch.id==='start'&&s<4?45:0)+(ch.id==='rival'&&entry.team.result!=='우승'?22:0)
+   + ch.delta.reduce((score,delta,i)=>score+Math.min(delta,100-a[i])*(50-a[i])/35,0);
+  const standout=training.find(ch=>ch.id==='start'&&s===1);
+  const ranked=training.filter(ch=>ch!==standout).map(ch=>({ch,score:priority(ch)})).sort((a,b)=>b.score-a.score).map(x=>x.ch);
+  return standout?[standout,...ranked.slice(0,2)]:ranked.slice(0,3);
+ }
+ function syncSeasonAbilities(c) {
+  const a=c.abilities, condition=c.stats[2];
+  c.stats=pitch(c)?
+   [Math.round(a[0]*.35+a[1]*.5+a[3]*.15),Math.round(a[2]*.7+a[3]*.3),condition]:
+   [a[1],Math.round(a[0]*.65+a[3]*.35),condition];
+  c.speed=a[2];
+ }
+ function resolveSeason(c,move) {
+  if(c.retired)return false;
+  if(c.phase==='review'){
+   if(move!==-2)return false;
+   c.phase='season';return true;
+  }
+  if(c.phase==='choice'){
+   if(!Number.isInteger(move)||!c.pending.choices[move])return false;
+   const ch=c.pending.choices[move],condition=c.stats[2];
+   c.abilities=c.abilities.map((stat,i)=>clamp(stat+ch.delta[i]));
+   c.stats[2]=clamp(condition+ch.form);
+   syncSeasonAbilities(c);
+   if(ch.role)c.role=ch.role;
+   if(ch.club){c.club=ch.club;c.transfers++;}
+   if(ch.tag)c.traits[ch.tag]=(c.traits[ch.tag]||0)+1;
+   Object.assign(c.flags,ch.flags||{});
+   if(ch.farewell){c.farewell=ch.farewell;c.extended=true;}
+   if(ch.retire)c.retired=true;
+   const result=FP.seasonChoiceEffects(ch,c.choiceBaseline,c.position).join(' · ');
+   c.story.push({season:c.step,id:ch.id,title:c.pending.title,choice:ch.label,result});
+   c.log.at(-1).label=ch.label;
+   c.pending=null;c.choiceBaseline=null;c.phase=c.retired?'retired':'review';
+   return true;
+  }
+  if(move!==-1)return false;
+  const fatigue={farm:5,starter:15,regular:13,relief:9,platoon:7}[c.role];
+  c.stats[2]=clamp(c.stats[2]-fatigue+Math.floor((pitch(c)?c.abilities[4]:c.abilities[3]+c.abilities[4])/(pitch(c)?10:16)));
+  const condition=c.stats[2], rally=c.flags.rivalPrep;
+  if(rally){
+   const success=careerRoll(c.seed,7210+c.step*11,100)<clamp(38+(c.stats[0]+c.stats[1])/3,38,83);
+   c.duels.push({season:c.step+1,rival:true,success});
+   c.flags.rivalPrep=false;
+  }
+  finishRecord(c);
+  const entry=c.log.at(-1);
+  entry.team=seasonOutcome(c,entry,condition);
+  c.champion=c.log.some(row=>row.team.result==='우승');
+  if(c.retired){c.phase='retired';c.pending=null;return true;}
+  c.phase='choice';
+  c.choiceBaseline={abilities:[...c.abilities],condition:c.stats[2]};
+  c.pending={id:c.step===7?'retirement':'season-'+c.step,title:c.step===7?'은퇴 또는 마지막 시즌':'다음 시즌을 준비해요',choices:seasonChoices(c,entry)};
+  return true;
+ }
+ FP.seasonChoiceEffects = (choice,baseline,position)=>{
+  const labels=FP.careerAbilityLabels(position);
+  const statChanges=choice.delta.flatMap((amount,i)=>{
+   const delta=clamp(baseline.abilities[i]+amount)-baseline.abilities[i];
+   return delta?[labels[i]+' '+(delta>0?'+':'')+delta]:[];
+  });
+  const form=clamp(baseline.condition+choice.form)-baseline.condition;
+  if(form)statChanges.push('컨디션 '+(form>0?'+':'')+form);
+  if(choice.role)statChanges.push(FP.careerRoles[choice.role]);
+  if(choice.club)statChanges.push(choice.club);
+  return statChanges.length?statChanges:['능력치 변동 없음'];
+ };
  function resolve(c,move) {
   if(c.retired) return false;
   if(c.pending) {
@@ -233,9 +380,13 @@
  }
  FP.restoreStoryCareer = saved => {
   const d=FP.normalizeCareerDraft(saved);
-  if(!d || ![6,7,8].includes(saved.rules) || !['투수','타자'].includes(saved.position) || !Array.isArray(saved.moves) || saved.moves.length>64) return null;
+  if(!d || ![6,7,8,9].includes(saved.rules) || !['투수','타자'].includes(saved.position) || !Array.isArray(saved.moves) || saved.moves.length>64) return null;
   let profile=null;
-  if([6,8].includes(saved.rules)) {
+  if(saved.rules===9&&saved.candidateIndex===undefined){
+   const abilities=FP.normalizeCareerAbilities(saved.position,saved.startingAbilities,FP.careerLegacyStartingTotal);
+   if(!abilities||!FP.normalizeCareerHand(saved.position,saved.hand))return null;
+   profile={stats:abilities};
+  }else if([6,8,9].includes(saved.rules)) {
    if(![0,1,2].includes(saved.candidateIndex)||!FP.normalizeCareerHand(saved.position,saved.hand))return null;
    profile=FP.careerAbilityCandidates(d.seed,saved.position)[saved.candidateIndex];
    if(!Array.isArray(saved.startingAbilities)||profile.stats.some((n,i)=>saved.startingAbilities[i]!==n)||saved.startingAbilities.length!==6)return null;
@@ -245,11 +396,18 @@
    pending:null,retired:false,extended:false,rest:false,farewell:null,champion:false,transfers:0,
    flags:{},traits:{},story:[],duels:[],encounter:null,log:[],selectedTitleId:null,news:'첫 시즌이 시작됐어요. 어떤 선수로 성장할지는 앞으로의 선택에 달려 있어요.'};
   if(profile) {
-   c.candidateIndex=saved.candidateIndex;c.hand=saved.hand;c.startingAbilities=[...profile.stats];c.abilities=[...profile.stats];
+   if(saved.candidateIndex!==undefined)c.candidateIndex=saved.candidateIndex;
+   c.hand=saved.hand;c.startingAbilities=[...profile.stats];c.abilities=[...profile.stats];
    c.stats=saved.position==='투수'?[Math.round((profile.stats[0]+profile.stats[1])/2),Math.round((profile.stats[2]+profile.stats[3])/2),70]:[profile.stats[1],Math.round((profile.stats[0]+profile.stats[3])/2),70];
    c.speed=profile.stats[2];
   }
+  if(c.rules===9){
+   c.phase='season';c.choiceBaseline=null;
+   c.role=relief(c);
+   syncSeasonAbilities(c);
+  }
   for(const move of c.moves) {
+   if(c.rules===9){if(!resolveSeason(c,move))return null;continue;}
    const before=[...c.stats],speed=c.speed;
    const decision=c.pending?.choices[move],kind=c.pending?.category;
    if(!resolve(c,move))return null;
@@ -274,13 +432,18 @@
  };
  FP.restoreCareer = raw => {
   const saved=raw?.rules===4&&!raw.startingAbilities?{...raw,rules:7}:raw;
-  return [6,7,8].includes(saved?.rules)?FP.restoreStoryCareer(saved):restorePrevious(saved);
+  return [6,7,8,9].includes(saved?.rules)?FP.restoreStoryCareer(saved):restorePrevious(saved);
  };
  FP.signStoryPlayer = (id,name,position,hand,candidateIndex) => {
   if(FP.data.career || FP.data.careerDraft?.id!==id) return false;
   const profile=FP.careerAbilityCandidates(FP.data.careerDraft.seed,position)[candidateIndex];
   if(!profile)return false;
-  const c=FP.restoreStoryCareer({...FP.data.careerDraft,rules:8,name,position,hand,candidateIndex,startingAbilities:profile.stats,moves:[]});
+  const c=FP.restoreStoryCareer({...FP.data.careerDraft,rules:9,name,position,hand,candidateIndex,startingAbilities:profile.stats,moves:[]});
+  return c?FP.transact(d=>{d.career=c;d.careerDraft=null;}):false;
+ };
+ FP.signCustomCareer = (id,name,position,hand,startingAbilities) => {
+  if(FP.data.career || FP.data.careerDraft?.id!==id) return false;
+  const c=FP.restoreStoryCareer({...FP.data.careerDraft,rules:9,name,position,hand,startingAbilities,moves:[]});
   return c?FP.transact(d=>{d.career=c;d.careerDraft=null;}):false;
  };
  FP.newStoryWithBackup = () => {
@@ -311,7 +474,7 @@
   });
  };
  FP.storyRewardIds = c => {
-  if(![6,7,8].includes(c?.rules)) return [];
+  if(![6,7,8,9].includes(c?.rules)) return [];
   const ids=[],major=c.log.filter(e=>e.role!=='farm').length;
   const total=k=>c.log.reduce((sum,e)=>sum+(e.record[k]||0),0);
   const wins=c.duels.filter(x=>x.rival&&x.success).length;
@@ -349,16 +512,16 @@
  };
  FP.advanceAutoCareer = (id,version,move,skip=false) => {
   const current=FP.data.career;
-  if(![6,7,8].includes(current?.rules)) return advancePrevious(id,version,move,skip);
+  if(![6,7,8,9].includes(current?.rules)) return advancePrevious(id,version,move,skip);
   if(current.id!==id || current.moves.length!==version) return false;
   let next=FP.restoreStoryCareer({...current,moves:[...current.moves,move]});
   if(!next) return false;
-  while(skip&&!next.pending&&!next.retired) next=FP.restoreStoryCareer({...next,moves:[...next.moves,-1]});
+  while(skip&&next.rules!==9&&!next.pending&&!next.retired) next=FP.restoreStoryCareer({...next,moves:[...next.moves,-1]});
   return FP.transact(d=>{d.career=next;FP.grantStoryRewards(d,next);});
  };
  FP.selectCareerTitle = (id,titleId) => {
   const c=[FP.data.career,...FP.data.careerHistory].find(x=>x?.id===id);
-  if(![6,7,8].includes(c?.rules) || !c.retired || !FP.careerTitleOptions(c).some(x=>x.id===titleId)) return false;
+  if(![6,7,8,9].includes(c?.rules) || !c.retired || !FP.careerTitleOptions(c).some(x=>x.id===titleId)) return false;
   return FP.transact(d=>{
    const target=[d.career,...d.careerHistory].find(x=>x?.id===id);
    target.selectedTitleId=titleId;
@@ -366,10 +529,10 @@
    d.profile.selectedTitleId=titleId;
   });
  };
- FP.careerRecord = (c,entries=c.log) => recordPrevious(c,entries)+([6,7,8].includes(c.rules)&&!pitch(c)?` · ${entries.reduce((n,e)=>n+(e.record.steals||0),0)}도루`:'');
- FP.careerConclusion = c => [6,7,8].includes(c.rules)?(FP.titles.find(t=>t.id===c.selectedTitleId)?.name||'나의 야구 인생'):conclusionPrevious(c);
+ FP.careerRecord = (c,entries=c.log) => recordPrevious(c,entries)+([6,7,8,9].includes(c.rules)&&!pitch(c)?` · ${entries.reduce((n,e)=>n+(e.record.steals||0),0)}도루`:'');
+ FP.careerConclusion = c => [6,7,8,9].includes(c.rules)?(FP.titles.find(t=>t.id===c.selectedTitleId)?.name||'나의 야구 인생'):conclusionPrevious(c);
  FP.careerBroadcast = c => {
-  if(![6,7,8].includes(c.rules) || !c.encounter) return broadcastPrevious(c);
+  if(![6,7,8,9].includes(c.rules) || !c.encounter) return broadcastPrevious(c);
   const e=c.encounter,o=broadcastResults[e.result];
   const celebration=c.flags.celebration;
   const cheer=e.success?(celebration==='dance'?' 동료들과 짧은 리듬을 맞춥니다.':celebration==='heart'?' 관중석을 향해 작은 하트를 보냅니다.':' 차분하게 다음 플레이를 준비합니다.') : '';
