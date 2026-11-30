@@ -10,7 +10,13 @@ const demoAuthRoutes=['login','register','login-team'];
 let backupPreview=null;
 let rankings={position:'투수',entries:[],mine:[],owner:null,error:'',loading:false,request:0};
 let careerTimer, careerPaused=false, careerSaving=false;
-let careerBroadcast;
+let careerBroadcast, seasonPlayback;
+const seasonDuration = 2500;
+const seasonStages = [
+  ['전반기', '전반기 경기를 진행하고 있어요.'],
+  ['후반기', '후반기 경기를 진행하고 있어요.'],
+  ['가을야구', '가을야구 진출 여부를 확인하고 있어요.']
+];
 let decorationTab='frame', showAllDecorations=false;
 FP.openDecorationEditor = () => {
  const ticket=FP.data.tickets.find(t=>t.id===FP.data.profile.featuredTicketId)||FP.data.tickets[0];
@@ -619,11 +625,43 @@ function seasonResult(entry,c) {
   <p>팀 순위 기여 ${contribution>0?'+':''}${contribution} · 시즌 종료 컨디션 ${condition}</p>
   ${rounds.length?`<ul>${rounds.map(round=>`<li>${round.name} · ${E(round.opponent)} 상대 ${round.won?'승리':'패배'}</li>`).join('')}</ul>`:''}</section>`;
 }
+function seasonProgress(c) {
+ const version = c.id + ':' + c.moves.length;
+ if (seasonPlayback?.version !== version) seasonPlayback = {version, startedAt: null};
+ const elapsed = seasonPlayback.startedAt === null ? 0 : Math.min(seasonDuration, performance.now() - seasonPlayback.startedAt);
+ const stage = Math.min(seasonStages.length - 1, Math.floor(elapsed * seasonStages.length / seasonDuration));
+ return {elapsed, stage};
+}
+
+function seasonProgressMarkup(c) {
+ const {elapsed, stage} = seasonProgress(c);
+ return '<div class="season-progress"><p data-season-message role="status">' + seasonStages[stage][1] + '</p>' +
+  '<ol class="season-progress-stages" aria-label="시즌 진행 단계">' + seasonStages.map(([label], index) =>
+    '<li' + (index < stage ? ' class="done"' : index === stage ? ' aria-current="step"' : '') + '>' + label + '</li>').join('') +
+  '</ol><progress aria-label="시즌 진행률" max="' + seasonDuration + '" value="' + elapsed +
+  '"></progress><span aria-hidden="true" data-season-percentage>' + Math.floor(elapsed * 100 / seasonDuration) + '%</span></div>';
+}
+
+function updateSeasonProgress(elapsed, stage) {
+ const progress = app.querySelector('.season-progress');
+ if (!progress) return;
+ progress.querySelector('progress').value = elapsed;
+ progress.querySelector('[data-season-percentage]').textContent = Math.floor(elapsed * 100 / seasonDuration) + '%';
+ const message = progress.querySelector('[data-season-message]');
+ if (message.textContent === seasonStages[stage][1]) return;
+ message.textContent = seasonStages[stage][1];
+ progress.querySelectorAll('li').forEach((item, index) => {
+   item.classList.toggle('done', index < stage);
+   if (index === stage) item.setAttribute('aria-current','step');
+   else item.removeAttribute('aria-current');
+ });
+}
+
 function seasonGame(c) {
  const version=`${c.id}:${c.moves.length}`;
  const last=c.log.at(-1),progress=c.phase==='season';
  const content=c.retired?`<h2>은퇴 결산</h2>${storySummary(c)}<div class="actions">${button('다음 선수 만들기','career-draft')}</div>`:
-  progress?`<h2>${c.step+1}시즌 진행 중</h2><div class="career-broadcast" aria-label="가상 경기 중계">${broadcastPlayer(playbackFor(c))}</div>
+  progress?`<h2>${c.step+1}시즌 진행 중</h2>${seasonProgressMarkup(c)}
    ${careerPaused?'<p role="status">시즌 기록을 저장하지 못했어요.</p>'+button('다시 진행','auto-pause','', 'secondary'):''}`:
   `${seasonResult(last,c)}${c.pending?`<h2>${c.pending.title}</h2><div class="choices">${c.pending.choices.map((ch,i)=>
    `<button type="button" data-action="auto-choice" data-value="${version}:${i}"><div><strong>${E(ch.label)}</strong>
@@ -799,19 +837,16 @@ function scheduleCareer() {
     if (careerBroadcast) careerBroadcast.movingAt = null;
     return;
   }
-  const playback = playbackFor(c);
   if(c.rules===9){
-    playback.seasonStarted ??= Date.now();
-    const elapsed=Date.now()-playback.seasonStarted;
-    if(elapsed>=2500){void advanceTimeline(c.id,c.moves.length,-1);return;}
-    if(video&&!playback.videoFailed){
-      if(video.error)fallBackBroadcast(playback,video);
-      else if(video.paused&&!video.ended)video.play().catch(()=>fallBackBroadcast(playback,video));
-    }
-    updateBroadcastFrame(playback,Math.min(playback.frames.length-1,Math.floor(elapsed/750)));
-    careerTimer=setTimeout(scheduleCareer,Math.min(100,2500-elapsed));
+    seasonProgress(c);
+    seasonPlayback.startedAt ??= performance.now();
+    const {elapsed, stage} = seasonProgress(c);
+    updateSeasonProgress(elapsed, stage);
+    if(elapsed>=seasonDuration){void advanceTimeline(c.id,c.moves.length,-1);return;}
+    careerTimer=setTimeout(scheduleCareer,Math.min(50,seasonDuration-elapsed));
     return;
   }
+  const playback = playbackFor(c);
   if (video && !playback.videoFailed) {playBroadcastClip(c,playback,video);return;}
   const resultShowing = playback.index===playback.frames.length-1;
   careerTimer = setTimeout(() => {
@@ -1254,7 +1289,7 @@ function resetGuestVisit(){
  matchResults=guestMatches;
  matchImportReport=null;
  appliedMatch=null;
- draft=null;formStage=1;careerBroadcast=null;
+ draft=null;formStage=1;careerBroadcast=null;seasonPlayback=null;
  render();
 }
 window.addEventListener('pageshow',event=>{if(event.persisted)resetGuestVisit();});

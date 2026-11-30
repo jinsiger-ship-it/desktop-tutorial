@@ -22,7 +22,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
   await page.goto(base+'/#profile');
   await page.goto(base+'/#game');await page.locator('#career-form').waitFor();
   assert.deepEqual(await page.locator('[data-career-for="타자"] .draft-values').allTextContents(),candidates);
-  for(const width of [320,390,760]){await page.setViewportSize({width,height:844});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
+  for(const width of [320,390,768]){await page.setViewportSize({width,height:844});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
   await page.setViewportSize({width:390,height:844});
   await page.locator('[name="position"][value="투수"]').check();
   assert(await page.locator('[data-career-for="타자"]').isHidden());
@@ -34,8 +34,24 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
   await shot('01-player-start');await page.locator('#career-form button[type="submit"]').click();
   await page.getByRole('heading',{name:'1시즌 진행 중'}).waitFor();
   const started=Date.now();
+  const steps=page.locator('.season-progress-stages li');
+  const currentStage=page.locator('.season-progress-stages [aria-current="step"]');
+  assert.deepEqual(await steps.allTextContents(),['전반기','후반기','가을야구']);
+  assert.equal(await currentStage.textContent(),'전반기');
+  assert.equal(await page.locator('.career-broadcast').count(),0);
+  assert.equal(await page.locator('[data-action="auto-choice"]').count(),0);
+  for(const width of [320,390,768]){
+    await page.setViewportSize({width,height:844});
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  }
+  await page.setViewportSize({width:390,height:844});
+  await currentStage.filter({hasText:'후반기'}).waitFor();
+  assert(await Number(await page.getByRole('progressbar',{name:'시즌 진행률'}).getAttribute('value'))>0);
+  await currentStage.filter({hasText:'가을야구'}).waitFor();
+  assert.equal(await page.locator('[data-season-message]').textContent(),'가을야구 진출 여부를 확인하고 있어요.');
   assert.equal(await page.locator('[data-action="auto-choice"]').count(),0);
   await page.getByRole('heading',{name:'다음 시즌을 준비해요'}).waitFor();
+  assert.equal(await page.getByRole('progressbar',{name:'시즌 진행률'}).count(),0);
   assert(Date.now()-started>=2000);
   assert.equal(await page.locator('[data-action="auto-choice"]').count(),3);
   assert.match(await page.locator('[data-action="auto-choice"]').first().innerText(),/\+\d/);
@@ -48,7 +64,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
   assert.equal(await page.evaluate(()=>JSON.stringify(FP.data.career)),before);
   await page.getByRole('button',{name:'다음 시즌',exact:true}).click();
   await page.getByRole('heading',{name:'2시즌 진행 중'}).waitFor();
-  await shot('03-broadcast');
+  await shot('03-season-progress');
   await page.getByRole('heading',{name:'다음 시즌을 준비해요'}).waitFor();
   console.log('PASS new start, season timing, three choices, manual next season and in-tab navigation');
   await page.evaluate(()=>FP.transact(d=>{d.inventory.itemIds=FP.items.map(i=>i.id);}));
@@ -104,7 +120,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
   assert.equal(await page.locator('[data-action="career-ticket"]').count(),0);
   const title=await page.evaluate(()=>FP.data.career.selectedTitleId);assert(title);
   await page.reload();await ready();assert.equal(await page.evaluate(()=>FP.data.career.selectedTitleId),title);
-  for(const width of [320,390,760]) {await page.setViewportSize({width,height:844});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'no overflow '+width);}
+  for(const width of [320,390,768]) {await page.setViewportSize({width,height:844});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'no overflow '+width);}
   await page.setViewportSize({width:390,height:844});
   await page.locator('[data-action="career-draft"]').click();await ready();
   assert.equal(await page.evaluate(()=>FP.data.careerHistory.length),1);
