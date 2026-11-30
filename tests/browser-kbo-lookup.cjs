@@ -59,7 +59,7 @@ async function verify() {
     await page.goto(base + '/#create');
     await page.waitForFunction(() => !FP.account.checking);
     const pick = selector => page.locator(selector);
-    if(cloud)assert.equal(await pick('[data-result-file]').count(),0);
+    assert.equal(await pick('[data-result-file]').count(),0);
     await pick('[name="date"]').fill(date);
     await pick('[data-kbo-team]').selectOption('LOTTE');
     if (live) {
