@@ -447,7 +447,7 @@ function careerArchive() {
   const history = FP.data.careerHistory;
   const saved=FP.data.savedCareers||[];
   const drafts=FP.data.savedDrafts||[];
-  const shelf=(saved.length?`<details class="panel career-shelf"><summary>잠시 쉬고 있는 선수 ${saved.length}명</summary>${saved.map(x=>`<article><p><b>${E(x.career.name)}</b> · ${x.career.position} · ${x.career.step}시즌</p>${button('이 선수 이어하기','career-resume',x.id,'secondary')}${x.career.retired&&FP.account.username&&FP.communityMode?button('선수 랭킹에 올리기','ranking-register',x.career.id,'secondary'):''}</article>`).join('')}</details>`:'')+
+  const shelf=(saved.length?`<details class="panel career-shelf"><summary>잠시 쉬고 있는 선수 ${saved.length}명</summary>${saved.map(x=>`<article><p><b>${E(x.career.name)}</b> · ${x.career.position} · ${x.career.step}시즌</p>${button('이 선수 이어하기','career-resume',x.id,'secondary')}${x.career.retired&&(x.career.rules!==9||x.career.step>=7)&&FP.account.username&&FP.communityMode?button('선수 랭킹에 올리기','ranking-register',x.career.id,'secondary'):''}</article>`).join('')}</details>`:'')+
     (drafts.length?`<details class="panel"><summary>보관한 선수 후보 ${drafts.length}개</summary>${drafts.map((item,index)=>button('후보 묶음 '+(index+1)+' 열기','career-draft-resume',item.id,'secondary')).join('')}</details>`:'');
   if (!history.length) return shelf;
   return `${shelf}<details class="panel career-archive"><summary>지난 선수 기록 ${history.length}명</summary>
@@ -534,6 +534,7 @@ function careerLobby() {
 }
 
 function storySummary(c) {
+ if(c.rules===9&&c.step===0)return '<p>첫 시즌을 마치기 전에 은퇴했어요. 완료한 경기 기록은 없어요.</p>';
  const rewards=FP.storyRewardIds(c),options=FP.careerTitleOptions(c);
  const ending=c.farewell==='ring'?(c.champion?'마지막 우승 도전이 결실을 맺었어요.':'우승에는 닿지 못했지만 마지막 승부를 끝까지 이어갔어요.'):c.farewell==='mentor'?'후배들과 경험을 나누며 마지막 시즌을 마쳤어요.':c.farewell==='home'?'익숙한 홈 팬들 앞에서 마지막 인사를 건넸어요.':'일곱 시즌의 기록을 남기고 새로운 일상을 시작해요.';
  const memory={team:'함께한 동료들의 이름을 마지막 사진에 적었어요.',challenge:'가장 치열했던 승부를 마지막 사진에 적었어요.',fans:'팬들에게 고마운 마음을 마지막 사진에 적었어요.'}[c.flags.memory];
@@ -542,7 +543,7 @@ function storySummary(c) {
  return `<div class="retirement-summary"><h3>${E(FP.careerConclusion(c))}</h3><p><b>${FP.careerRecord(c)}</b></p>${league}${memory?`<p class="muted">${memory}</p>`:''}
   <h3>나를 기억할 호칭</h3><p class="muted">기록과 선택을 보고 추천했어요. 하나를 골라 프로필에 전시하세요.</p><div class="title-options">${options.map(t=>`<button class="title-option ${c.selectedTitleId===t.id?'selected':''}" data-action="career-title" data-value="${c.id}:${t.id}" aria-pressed="${c.selectedTitleId===t.id}"><b>${t.name} ${c.selectedTitleId===t.id?'✓':''}</b><small>${t.reason}</small></button>`).join('')}</div>
   <h3>이번 커리어의 장식 ${rewards.length}개</h3><div class="reward-chips">${rewards.map(id=>{const i=FP.items.find(x=>x.id===id);return `<span title="${i.condition}">${i.icon} ${i.name}</span>`;}).join('')}</div><p class="muted">이미 보유한 장식은 중복으로 쌓이지 않아요.</p><button type="button" class="btn secondary" data-action="reward-decorate">내 티켓에 꾸미기</button>
-  ${FP.account.username&&FP.communityMode?button('선수 랭킹에 올리기','ranking-register',c.id,'secondary'):''}</div>`;
+  ${FP.account.username&&FP.communityMode&&(c.rules!==9||c.step>=7)?button('선수 랭킹에 올리기','ranking-register',c.id,'secondary'):''}</div>`;
 }
 
 function rankingScreen(){
@@ -640,7 +641,8 @@ function seasonGame(c) {
    `<h2>선택 결과</h2><p><b>${E(c.story.at(-1).choice)}</b></p><p>${E(c.story.at(-1).result)}</p>
    ${button('다음 시즌','auto-choice',version+':-2')}`}`;
  return `${heading('PLAYER CAREER',E(c.name)+'의 야구 인생',E(c.club)+' · '+FP.careerRoles[c.role])}
-  <section class="panel story-scene season-story">${content}</section>
+  <section class="panel story-scene season-story">${content}
+  ${c.retired?'':`<div class="actions season-retirement">${button('즉시 은퇴','career-retire',version,'quiet')}</div>`}</section>
   <details class="panel ability-details"><summary>선수 능력치 · ${c.hand}</summary><div class="draft-values">
   ${FP.careerAbilityLabels(c.position).map((label,i)=>`<span><small>${label}</small><strong>${c.abilities[i]}</strong></span>`).join('')}
   </div><p>컨디션 ${c.stats[2]}</p></details>
@@ -1119,6 +1121,15 @@ if(a==='ranking-register'||a==='ranking-cancel'){
   if(location.hash==='#ranking')await loadRankings();else location.hash='ranking';
  }catch(error){FP.toast(error.message);}
  finally{FP.account.busy=false;}
+ return;
+}
+if(a==='career-retire'){
+ const c=FP.data.career;
+ if(careerSaving||FP.account.busy||FP.account.checking||c?.rules!==9||c.retired||v!==c.id+':'+c.moves.length)return;
+ const detail=c.step?`완료한 ${c.step}시즌까지 은퇴 기록으로 남아요.`:'완료한 시즌 없이 은퇴해요.';
+ if(confirm(`${c.name} 선수를 즉시 은퇴시킬까요?\n${detail} 은퇴하면 이 선수로 다시 뛸 수 없어요.`)){
+  await advanceTimeline(c.id,c.moves.length,FP.earlyRetirementMove);
+ }
  return;
 }
 if(a==='auto-pause'){careerPaused=!careerPaused;render();}

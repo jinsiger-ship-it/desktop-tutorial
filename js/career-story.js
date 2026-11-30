@@ -290,8 +290,16 @@
    [a[1],Math.round(a[0]*.65+a[3]*.35),condition];
   c.speed=a[2];
  }
+ FP.earlyRetirementMove = -3;
  function resolveSeason(c,move) {
   if(c.retired)return false;
+  if(move===FP.earlyRetirementMove){
+   c.retired=true;
+   c.phase='retired';
+   c.pending=null;
+   c.choiceBaseline=null;
+   return true;
+  }
   if(c.phase==='review'){
    if(move!==-2)return false;
    c.phase='season';return true;
@@ -476,17 +484,19 @@
  FP.storyRewardIds = c => {
   if(![6,7,8,9].includes(c?.rules)) return [];
   const ids=[],major=c.log.filter(e=>e.role!=='farm').length;
+  const completed=c.retired&&(c.rules!==9||c.step>=7);
   const total=k=>c.log.reduce((sum,e)=>sum+(e.record[k]||0),0);
   const wins=c.duels.filter(x=>x.rival&&x.success).length;
   const grant=(yes,id)=>{if(yes) ids.push(id);};
-  grant(c.traits.care>=3,'steady');grant(major>=4,'star');grant(c.retired,'diamond');grant(wins>=1,'stitch');
-  grant(c.retired&&pitch(c),'night');grant(c.retired&&!pitch(c),'board');grant(c.retired&&c.step===8,'sunset');grant(c.retired&&!c.transfers,'paper');
-  grant(c.retired,'rookie');grant(major>=5,'legend');grant(c.flags.celebration==='heart','heart');grant(c.flags.celebration==='dance','dance');
+  grant(c.traits.care>=3,'steady');grant(major>=4,'star');grant(completed,'diamond');grant(wins>=1,'stitch');
+  grant(completed&&pitch(c),'night');grant(completed&&!pitch(c),'board');grant(completed&&c.step===8,'sunset');grant(completed&&!c.transfers,'paper');
+  grant(completed,'rookie');grant(major>=5,'legend');grant(c.flags.celebration==='heart','heart');grant(c.flags.celebration==='dance','dance');
   grant(c.flags.signature,'signature');grant(c.flags.experiment==='mastered','ball');grant(total('saves')>=30,'closer');
   grant(total('homeRuns')>=50,'slugger');grant(wins>=2,'rival');grant(c.flags.mentor,'mentor');grant(c.step>=7&&!c.transfers,'loyal');grant(total('steals')>=30,'speed');
   return ids;
  };
  FP.careerTitleOptions = c => {
+  if(c.rules===9&&c.step===0)return [];
   const t=c.traits, candidates=[];
   const add=(id,score,reason)=>candidates.push({...FP.titles.find(x=>x.id===id),score,reason});
   if(pitch(c)) {

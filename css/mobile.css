@@ -658,6 +658,7 @@ html {
 .season-story .choices { margin: 0; }
 .season-story .choices small + small { margin-top: 5px; }
 .season-result { padding: 12px; background: var(--soft); border-radius: 12px; margin-block: 8px; }
+.season-retirement { margin-top: 12px; }
 .season-result ul { margin-block: 8px 0; padding-inline-start: 20px; }
 .season-progress { display: grid; gap: 8px; margin-top: 12px; }
 .season-progress [data-season-message] { min-height: 2lh; }

@@ -51,3 +51,20 @@ const custom=F.restoreCareer({id:'custom',rules:9,seed:10,position:'타자',hand
 assert(custom&&custom.phase==='choice');
 assert.equal(F.restoreCareer({...custom,startingAbilities:[50,50,50,49,50,50]}),null);
 console.log('PASS 200 new careers, all six abilities, varied offers, deterministic playoffs and explicit next season');
+
+const retirementMove=F.earlyRetirementMove;
+const first=start('타자',500);
+const firstChoice=move(first,-1);
+const firstReview=move(firstChoice,0);
+for(const current of [first,firstChoice,firstReview,move(firstReview,-2)]){
+ const retired=move(current,retirementMove);
+ assert(retired.retired&&retired.phase==='retired'&&retired.pending===null&&retired.choiceBaseline===null);
+ assert.equal(JSON.stringify(retired.log),JSON.stringify(current.log));
+ assert.equal(JSON.stringify(retired.abilities),JSON.stringify(current.abilities));
+ assert.equal(JSON.stringify(F.storyRewardIds(retired)),JSON.stringify(F.storyRewardIds(current)));
+ assert.equal(JSON.stringify(F.restoreCareer(retired)),JSON.stringify(retired));
+ assert.equal(move(retired,-1),null);
+ assert.equal(move(retired,retirementMove),null);
+}
+assert.equal(F.careerTitleOptions(move(first,retirementMove)).length,0);
+console.log('PASS immediate retirement in every active phase, deterministic replay and no unearned rewards');
