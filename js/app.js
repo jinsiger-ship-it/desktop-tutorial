@@ -23,8 +23,7 @@ FP.openDecorationEditor = () => {
  if(ticket)openTicketDraft(ticket,2);
  if(location.hash==='#create')render();else location.hash='create';
 };
-let guestMatches=[],matchResults=guestMatches,matchOwner=null;
-let matchImportReport=null;
+let matchResults=[],matchOwner=null;
 let appliedMatch = null;
 const kboLookupState = new WeakMap();
 const matchSummary = match => `${match.home} ${match.homeScore}–${match.awayScore} ${match.away} · ${match.stadium}`;
@@ -134,12 +133,9 @@ function resultPicker() {
   const matches = FP.matchesAt(matchResults, draft.date, draft.stadium.trim());
   const selectedMatch = appliedMatch?.draft === draft ? appliedMatch.match.id : '';
   const applied = matches.find(match => match === appliedMatch?.match && match.id === selectedMatch);
-  const status = !matchResults.length ? (FP.cloudMode || document.body?.hasAttribute('data-kbo-lookup') ? ''
-    : '경기 결과 파일을 불러오면 날짜별 경기 자동 입력을 사용할 수 있어요.')
-    : !stadiums.length ? '이 날짜에 등록된 종료 경기가 없어요. 직접 입력할 수 있어요.'
+  const status = !matchResults.length ? '' : !stadiums.length ? '이 날짜에 등록된 종료 경기가 없어요. 직접 입력할 수 있어요.'
     : '구장을 고르면 팀과 최종 점수가 채워져요.';
   return `${status ? `<p class="muted" role="status">${status}</p>` : ''}
-    ${matchImportReport?`<details open><summary>추가 ${matchImportReport.added} · 갱신 ${matchImportReport.updated} · 중복 ${matchImportReport.duplicate} · 오류 ${matchImportReport.errors.length}</summary>${matchImportReport.errors.map(error=>`<p>${E(error)}</p>`).join('')}</details>`:''}
     ${stadiums.length ? `<label>경기 구장 선택
       <select data-result-venue><option value="">구장 선택</option>
       ${stadiums.map(stadium => `<option value="${E(stadium)}" ${stadium === draft.stadium ? 'selected' : ''}>${E(stadium)}</option>`).join('')}
@@ -170,7 +166,7 @@ function refreshMatchPicker(form) {
   document.querySelector('#ticket-preview').innerHTML = FP.ticket({ ...draft, home: draft.home || '홈 팀', away: draft.away || '원정 팀' });
 }
 
-app.addEventListener('change', async event => {
+app.addEventListener('change', event => {
   const target = event.target;
   const form = target.closest('#ticket-form');
   if (!form?.querySelector('[data-result-picker]')) return;
@@ -181,30 +177,6 @@ app.addEventListener('change', async event => {
   if (target.matches('[data-kbo-match]')) {
     const match = kboLookupState.get(form)?.matches.find(row => row.id === target.value);
     if (match) useKboMatch(form, match);
-    return;
-  }
-  if (target.matches('[data-result-file]')) {
-    const file = target.files[0];
-    if (!file) return;
-    const owner=FP.account.username;
-    target.disabled = true;
-    try {
-      if (file.size > 1024 * 1024) throw new Error('1MB 이하의 경기 결과 파일을 선택해 주세요.');
-      const imported = FP.parseMatchResults(await file.text(),false,true);
-      if(owner!==FP.account.username||FP.account.restorePending)return;
-      const report=FP.mergeMatchResults(owner?FP.loadMatchResults(localStorage):guestMatches,imported);
-      if(owner&&(report.added||report.updated))localStorage.setItem(FP.matchResultsKey,JSON.stringify(report.matches));
-      if(!owner)guestMatches=report.matches;
-      matchImportReport=report;
-      matchResults=report.matches;
-      if (form.isConnected) refreshMatchPicker(form);
-      FP.toast(`경기 ${report.added}건 추가 · ${report.updated}건 갱신 · ${report.errors.length}건 오류`);
-    } catch (error) {
-      FP.toast(error instanceof SyntaxError ? '올바른 JSON 파일을 선택해 주세요.' : error.message);
-    } finally {
-      target.value = '';
-      target.disabled = false;
-    }
     return;
   }
   if (target.matches('[data-result-match]')) {
@@ -315,7 +287,6 @@ function editor(){
  const title=['어떤 경기였나요?','나만의 한 장으로','완성 티켓'][formStage-1];
  const back=draft.mode==='커리어'?'<a class="btn secondary" href="#collection">수집함으로</a>':button('경기 기록 수정','stage','1','secondary');
  const primary=text=>`<button class="btn" type="submit" ${photoBusy||savingTicket===draft?'disabled':''}>${text}</button>`;
- const fileImport=FP.cloudMode?'':'<details class="ticket-disclosure"><summary>경기 결과 파일 불러오기</summary><label>경기 결과 파일<input type="file" data-result-file accept=".json,application/json"></label></details>';
  const record=()=>`<section class="ticket-step-section ticket-lookup">
    ${field('경기 날짜','date',draft.date,'date','required')}${kboLookupPanel()}<div data-result-picker>${resultPicker()}</div>
   </section><section class="ticket-step-section ticket-fields" aria-label="경기 정보">
@@ -324,7 +295,7 @@ function editor(){
    <div class="ticket-team">${field('원정 팀','away',draft.away,'text','maxlength="40" required')}${field('원정 점수','as',draft.as,'number','min="0" max="99" inputmode="numeric" required')}</div>
    <label>관람 방식<select name="mode"><option ${draft.mode==='직관'?'selected':''}>직관</option><option ${draft.mode==='중계'?'selected':''}>중계</option></select></label>
   </section><div class="ticket-step-section ticket-extras">
-   ${fileImport}<details class="ticket-disclosure" ${draft.note||draft.tag?'open':''}><summary>태그와 한 줄 감상</summary>
+   <details class="ticket-disclosure" ${draft.note||draft.tag?'open':''}><summary>태그와 한 줄 감상</summary>
    ${field('태그','tag',draft.tag,'text','maxlength="30" placeholder="예: 첫 직관"')}<label>한 줄 감상<textarea name="note" maxlength="180">${E(draft.note)}</textarea></label></details>
    <details class="ticket-disclosure ticket-preview-fold"><summary>입력한 티켓 미리보기</summary>${ticketPreview(false)}</details>
   </div><div class="ticket-step-actions"><p data-ticket-record-status class="ticket-feedback" role="status"></p>${primary('꾸미기로 →')}</div>`;
@@ -880,8 +851,7 @@ const screens={home,create:editor,collection,game,ranking:rankingScreen,communit
 function render() {
   if(matchOwner!==FP.account.username){
     matchOwner=FP.account.username;
-    matchResults=matchOwner?FP.loadMatchResults(localStorage):guestMatches;
-    matchImportReport=null;
+    matchResults=matchOwner?FP.loadMatchResults(localStorage):[];
     appliedMatch=null;
   }
   theme();
@@ -1282,12 +1252,10 @@ window.addEventListener('hashchange',()=>{
 function resetGuestVisit(){
  FP.guestData=FP.defaults();
  guestTicketDraft=null;
- guestMatches=[];
  pendingShare=null;
  if(FP.account.username)return;
  FP.data=FP.guestData;
- matchResults=guestMatches;
- matchImportReport=null;
+ matchResults=[];
  appliedMatch=null;
  draft=null;formStage=1;careerBroadcast=null;seasonPlayback=null;
  render();

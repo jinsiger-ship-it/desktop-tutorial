@@ -5,7 +5,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const { createServer } = require('../server.cjs');
 
 async function verify() {
-  const server = createServer({ databasePath: ':memory:' }).listen(0, '127.0.0.1');
+  const server = createServer({ databasePath: ':memory:', kboLookup: true }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   let browser;
   try {
@@ -14,15 +14,16 @@ async function verify() {
     const stadium = '가상 야구장 이름이 아주 길어지는 모바일 줄바꿈 확인 구장';
     const home = '가상 홈 구단 이름이 아주 길어지는 경우';
     const away = '가상 원정 구단 이름이 아주 길어지는 경우';
-    const files = [
-      { date, stadium, home, away, homeScore: 3, awayScore: 7, time: '14:00' },
-      { date, stadium, home, away, homeScore: 8, awayScore: 9, time: '18:30' }
+    const matches = [
+      { id: 'first', date, stadium, home, away, homeScore: 3, awayScore: 7, time: '14:00' },
+      { id: 'second', date, stadium, home, away, homeScore: 8, awayScore: 9, time: '18:30' }
     ];
     if(process.env.FANPLAY_TICKET_SCREENSHOTS)mkdirSync('qa',{recursive:true});
     for (const width of [320, 390, 768]) {
       const page = await browser.newPage({ viewport: { width, height: 820 }, reducedMotion: 'reduce' });
       const errors = [];
       page.on('pageerror', error => errors.push(error.message));
+      await page.route('**/api/kbo-games?*', route => route.fulfill({ json: matches }));
       const form = page.locator('#ticket-form');
       const submit = form.locator('[type=submit]');
       const checkLayout = async step => {
@@ -40,12 +41,9 @@ async function verify() {
       await page.goto('http://127.0.0.1:'+server.address().port+'/#create');
       await page.waitForFunction(() => !FP.account.checking);
       await form.locator('[name=date]').fill(date);
-      await form.getByText('경기 결과 파일 불러오기', { exact: true }).click();
-      await form.locator('[data-result-file]').setInputFiles({
-        name: 'game-results.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(files))
-      });
-      await form.locator('[data-result-venue]').selectOption(stadium);
-      await form.locator('[data-result-match]').nth(1).check();
+      assert.equal(await form.locator('[data-result-file]').count(), 0);
+      await form.locator('[data-kbo-team]').selectOption('LOTTE');
+      await form.locator('[data-kbo-match]').nth(1).check();
       assert.equal(await form.locator('[name=hs]').inputValue(), '8');
       await checkLayout(1);
       await submit.click();
@@ -82,7 +80,7 @@ async function verify() {
       assert.deepEqual(await page.evaluate(() => FP.data.tickets.map(t => [t.hs, t.as, t.color])), [[0, 9, 'blue']]);
       assert.deepEqual(errors, []);
       await page.close();
-      console.log(`PASS ${width}px ticket editor: file import, match choice, manual edit, decorations, stage focus, layout and retry`);
+      console.log(`PASS ${width}px ticket editor: KBO match choice, manual edit, decorations, stage focus, layout and retry`);
     }
   } finally {
     await browser?.close();
